@@ -21,6 +21,7 @@ services:
       - ${VLLM_API_KEY}
       - --dtype
       - auto
+      - --enforce-eager
 
     environment:
       HF_HOME: /root/.cache/huggingface
@@ -43,11 +44,11 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health_generate', timeout=5)"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"
       interval: 15s
       timeout: 7s
       retries: 60
-      start_period: 40m
+      start_period: 15m
 
     restart: unless-stopped
 
