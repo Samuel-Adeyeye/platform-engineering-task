@@ -12,6 +12,8 @@ The application consists of three components:
 
 Only the gateway is published to the host. The inference server is accessible exclusively through the private Docker network.
 
+![Chat interface](docs/chat-interface.png)
+
 ## 2. Requirements
 
 - Docker Desktop or Docker Engine.
