@@ -1,0 +1,87 @@
+
+services:
+
+  vllm:
+    image: ${VLLM_IMAGE:?Set VLLM_IMAGE in .env}
+
+    command:
+      - --model
+      - ${MODEL_ID}
+      - --served-model-name
+      - mesh-small
+      - --max-model-len
+      - "512"
+      - --gpu-memory-utilization
+      - "0.4"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --api-key
+      - ${VLLM_API_KEY}
+      - --dtype
+      - auto
+
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      VLLM_USE_V1: "0"
+
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+      - vllm-compile-cache:/root/.cache/vllm
+
+    shm_size: "4gb"
+
+    cap_add:
+      - SYS_NICE
+
+    security_opt:
+      - seccomp=unconfined
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health_generate', timeout=5)"
+      interval: 15s
+      timeout: 7s
+      retries: 60
+      start_period: 40m
+
+    restart: unless-stopped
+
+    networks:
+      - mesh-network
+
+
+  gateway:
+    build:
+      context: ./gateway
+
+    environment:
+      MESH_API_KEY: ${MESH_API_KEY}
+      VLLM_API_KEY: ${VLLM_API_KEY}
+      VLLM_BASE_URL: http://vllm:8000
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    depends_on:
+      vllm:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+    networks:
+      - mesh-network
+
+
+networks:
+  mesh-network:
+    driver: bridge
+
+
+volumes:
+  hf-cache:
+  vllm-compile-cache:

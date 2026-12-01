@@ -1,0 +1,343 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Terrifix Mesh</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #10141c;
+            color: #f1f5f9;
+        }
+
+        .container {
+            max-width: 850px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+
+        h1 {
+            margin-bottom: 5px;
+        }
+
+        .subtitle {
+            color: #94a3b8;
+            margin-bottom: 25px;
+        }
+
+        input, textarea, button {
+            font: inherit;
+        }
+
+        input, textarea {
+            width: 100%;
+            padding: 12px;
+            margin: 8px 0;
+            border-radius: 8px;
+            border: 1px solid #334155;
+            background: #1e293b;
+            color: white;
+        }
+
+        #chat {
+            height: 420px;
+            overflow-y: auto;
+            padding: 15px;
+            background: #1e293b;
+            border-radius: 10px;
+            margin: 20px 0;
+        }
+
+        .message {
+            padding: 12px;
+            margin: 12px 0;
+            border-radius: 8px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            line-height: 1.6;
+        }
+
+        .user {
+            background: #334155;
+        }
+
+        .assistant {
+            background: #172554;
+        }
+
+        button {
+            background: #2563eb;
+            color: white;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .status {
+            color: #94a3b8;
+            font-size: 13px;
+            margin: 10px 0;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+
+    <h1>Terrifix Mesh</h1>
+
+    <p class="subtitle">
+        Private AI inference gateway
+    </p>
+
+    <label for="apiKey">Gateway API Key</label>
+
+    <input
+        id="apiKey"
+        type="password"
+        placeholder="Enter your Mesh API key"
+        autocomplete="off"
+    />
+
+    <div id="chat">
+        <p class="status">
+            Connected to Terrifix Mesh interface.
+        </p>
+    </div>
+
+    <label for="prompt">Your message</label>
+
+    <textarea
+        id="prompt"
+        rows="3"
+        placeholder="Ask the model something..."
+    ></textarea>
+
+    <div class="controls">
+        <button id="sendBtn" onclick="sendMessage()">
+            Send message
+        </button>
+    </div>
+
+    <p id="status" class="status">
+        Ready
+    </p>
+
+</div>
+
+<script>
+
+const messages = [];
+
+const chat = document.getElementById("chat");
+const promptInput = document.getElementById("prompt");
+const sendBtn = document.getElementById("sendBtn");
+const statusText = document.getElementById("status");
+
+
+function appendMessage(role, content = "") {
+
+    const element = document.createElement("div");
+
+    element.className = `message ${role}`;
+
+    // textContent prevents model output from being
+    // interpreted as executable HTML.
+    element.textContent = content;
+
+    chat.appendChild(element);
+
+    chat.scrollTop = chat.scrollHeight;
+
+    return element;
+}
+
+
+async function sendMessage() {
+
+    const apiKey = document.getElementById("apiKey").value;
+    const prompt = promptInput.value.trim();
+
+    if (!apiKey || !prompt) {
+        alert("Enter your API key and a message.");
+        return;
+    }
+
+    sendBtn.disabled = true;
+
+    promptInput.disabled = true;
+
+    statusText.textContent = "Generating response...";
+
+    appendMessage("user", prompt);
+
+    messages.push({
+        role: "user",
+        content: prompt
+    });
+
+    const assistantElement = appendMessage(
+        "assistant",
+        ""
+    );
+
+    let assistantText = "";
+
+    try {
+
+        const response = await fetch(
+            "/v1/chat/completions",
+            {
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${apiKey}`
+                },
+
+                body: JSON.stringify({
+                    model: "mesh-small",
+                    messages: messages,
+                    stream: true,
+                    max_tokens: 512
+                })
+            }
+        );
+
+        if (!response.ok) {
+
+            const error = await response.json();
+
+            throw new Error(
+                error.error?.message || "Request failed"
+            );
+        }
+
+        if (!response.body) {
+            throw new Error("Streaming is unavailable.");
+        }
+
+        const reader = response.body.getReader();
+
+        const decoder = new TextDecoder();
+
+        let buffer = "";
+
+        let finished = false;
+
+        while (!finished) {
+
+            const { value, done } = await reader.read();
+
+            if (done) break;
+
+            buffer += decoder.decode(
+                value,
+                { stream: true }
+            );
+
+            const events = buffer.split(/\r?\n\r?\n/);
+
+            buffer = events.pop();
+
+            for (const event of events) {
+
+                const data = event
+                    .split(/\r?\n/)
+                    .filter(line => line.startsWith("data:"))
+                    .map(line => line.slice(5).trimStart())
+                    .join("\n");
+
+                if (!data) continue;
+
+                if (data === "[DONE]") {
+                    finished = true;
+                    break;
+                }
+
+                const chunk = JSON.parse(data);
+
+                const delta =
+                    chunk.choices?.[0]?.delta?.content;
+
+                if (typeof delta === "string") {
+
+                    assistantText += delta;
+
+                    assistantElement.textContent =
+                        assistantText;
+
+                    chat.scrollTop = chat.scrollHeight;
+                }
+            }
+        }
+
+        if (assistantText) {
+
+            messages.push({
+                role: "assistant",
+                content: assistantText
+            });
+
+            statusText.textContent = "Completed";
+        } else {
+            statusText.textContent = "No response content received.";
+        }
+
+    } catch (error) {
+
+        assistantElement.textContent =
+            `Error: ${error.message}`;
+
+        statusText.textContent = "Request failed.";
+
+        // Do not retain an incomplete assistant response
+        // in the conversation history.
+        messages.pop();
+
+    } finally {
+
+        sendBtn.disabled = false;
+
+        promptInput.disabled = false;
+
+        promptInput.value = "";
+
+        promptInput.focus();
+    }
+}
+
+
+promptInput.addEventListener("keydown", (event) => {
+
+    if (event.key === "Enter" && !event.shiftKey) {
+
+        event.preventDefault();
+
+        sendMessage();
+    }
+});
+
+</script>
+
+</body>
+</html>
